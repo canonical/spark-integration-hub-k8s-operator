@@ -23,7 +23,7 @@ class IntegrationHub(IntegrationHubWorkloadBase, K8sWorkload, WithLogging):
     CONTAINER_LAYER = "integration-hub"
 
     INTEGRATION_HUB_SERVICE = "integration-hub"
-    UI_CONTROLLER_SERVICE = "spark-ui-controller"
+    UI_CONTROLLER_SERVICE = "spark-ui-route-controller"
     UI_INDEX_SERVER_SERVICE = "spark-ui-index-server"
 
     SERVICES = (INTEGRATION_HUB_SERVICE, UI_CONTROLLER_SERVICE, UI_INDEX_SERVER_SERVICE)
@@ -101,8 +101,8 @@ class IntegrationHub(IntegrationHubWorkloadBase, K8sWorkload, WithLogging):
         """Check whether the service is ready to be used."""
         return self.container.can_connect()
 
-    def active(self) -> bool:
-        """Return the health of the service."""
+    def active(self, *, ui_enabled: bool) -> bool:
+        """Return whether required workload services are running."""
         if not self.ready():
             return False
         try:
@@ -113,9 +113,11 @@ class IntegrationHub(IntegrationHubWorkloadBase, K8sWorkload, WithLogging):
 
         if not service.is_running():
             return False
+        if not ui_enabled:
+            return True
         try:
             return all(self.container.get_service(name).is_running() for name in self.SERVICES[1:])
-        except ModelError:
+        except (ConnectionError, ModelError):
             self.logger.debug("Spark UI service has not been configured yet")
             return False
 

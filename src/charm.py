@@ -89,10 +89,14 @@ class SparkIntegrationHub(TypedCharmBase[CharmConfig], WithLogging):
             if not s3_manager.verify():
                 event.add_status(Status.INVALID_S3_CREDENTIALS.value)
 
-        if not self.workload.active():
+        ui_enabled = bool(self.context.ingress and self.context.gateway_metadata)
+        if not self.workload.active(ui_enabled=ui_enabled):
             event.add_status(Status.NOT_RUNNING.value)
 
-        event.add_status(self._ui_status())
+        if ui_status := self._ui_status():
+            event.add_status(ui_status)
+
+        event.add_status(Status.ACTIVE.value)
 
 
 if __name__ == "__main__":  # pragma: nocover

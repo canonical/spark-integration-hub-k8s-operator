@@ -61,8 +61,8 @@ class IntegrationHubWorkloadBase(AbstractWorkload):
         ...
 
     @abstractmethod
-    def active(self) -> bool:
-        """Checks that the workload is active."""
+    def active(self, *, ui_enabled: bool) -> bool:
+        """Check the main workload and, when enabled, the UI services."""
         ...
 
     @abstractmethod

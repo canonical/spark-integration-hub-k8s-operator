@@ -50,10 +50,10 @@ def integration_hub_container(tmp_path):
                         "SPARK_PROPERTIES_FILE": "/etc/hub/conf/spark-properties.conf"
                     },
                 },
-                "spark-ui-controller": {
+                "spark-ui-route-controller": {
                     "override": "replace",
                     "summary": "Spark driver Pod watcher and UI route controller",
-                    "command": "python3 -m app.ui_controller",
+                    "command": "python3 -m app.route_controller",
                     "startup": "disabled",
                 },
                 "spark-ui-index-server": {
@@ -74,7 +74,7 @@ def integration_hub_container(tmp_path):
         layers={"base": layer},
         service_statuses={
             "integration-hub": pebble.ServiceStatus.ACTIVE,
-            "spark-ui-controller": pebble.ServiceStatus.ACTIVE,
+            "spark-ui-route-controller": pebble.ServiceStatus.ACTIVE,
             "spark-ui-index-server": pebble.ServiceStatus.ACTIVE,
         },
         mounts={"etc": etc},
