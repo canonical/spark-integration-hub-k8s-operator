@@ -61,6 +61,7 @@ coverage = { extras = ["toml"], version = ">7.0" }
 tenacity = "^9.2.1"
 jubilant = "^1.14.0"
 python-dotenv = "^1.2.4"
+pytest-playwright = "^0.10.0"
 
 [tool.ruff]
 line-length = 99

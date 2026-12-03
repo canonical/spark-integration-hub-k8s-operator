@@ -4,9 +4,57 @@
 from dataclasses import dataclass
 from unittest import mock
 
+import pytest
 from pytest import MonkeyPatch
 
-from managers.integration_hub import IntegrationHubConfig
+from core.workload import IntegrationHubPaths
+from managers.integration_hub import IntegrationHubConfig, IntegrationHubManager
+
+
+@pytest.mark.parametrize(
+    ("ui_enabled", "config_changed"),
+    [(False, True), (False, False), (True, True), (True, False)],
+)
+def test_disabled_ui_cleanup_after_restart(ui_enabled, config_changed) -> None:
+    context = mock.MagicMock(
+        s3=None,
+        azure_storage=None,
+        pushgateway=None,
+        loki_url=None,
+        service_mesh_relation=None,
+        authorized_users=None,
+        service_accounts=[],
+        ui_owner="model-hub",
+    )
+    context.ingress = mock.Mock() if ui_enabled else None
+    context.gateway_metadata = mock.Mock() if ui_enabled else None
+    context.model.app.name = "hub"
+    context.charm.unit.is_leader.return_value = False
+    workload = mock.Mock(paths=IntegrationHubPaths("/etc/hub/conf", "keytool"))
+    manager = IntegrationHubManager(workload, context, mock.Mock(monitored_service_accounts=[]))
+    manager.tls = mock.Mock()
+    generated_config = mock.Mock(contents="")
+    generated_config.ingress.config = {}
+    with (
+        mock.patch("managers.integration_hub.IntegrationHubConfig", return_value=generated_config),
+        mock.patch.object(manager, "_compare_and_update_file", return_value=config_changed),
+        mock.patch("managers.k8s.KubernetesManager.delete_ui_resources") as cleanup,
+    ):
+        calls = mock.Mock()
+        calls.attach_mock(workload.restart, "restart")
+        calls.attach_mock(cleanup, "cleanup")
+        manager.update()
+        expected = [mock.call.restart()] if config_changed else []
+        if not ui_enabled:
+            expected.append(mock.call.cleanup("model-hub"))
+        assert calls.mock_calls == expected
+        if not ui_enabled:
+            cleanup.side_effect = RuntimeError("Kubernetes unavailable")
+            with pytest.raises(RuntimeError, match="Kubernetes unavailable"):
+                manager.update()
+            cleanup.side_effect = None
+            manager.update()
+            assert cleanup.call_count == 3
 
 
 @dataclass

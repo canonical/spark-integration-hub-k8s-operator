@@ -46,6 +46,8 @@ class IntegrationTestsCharms(BaseModel):
     grafana_agent: CharmVersion
     istio: CharmVersion
     istio_beacon: CharmVersion
+    istio_ingress: CharmVersion
+    oauth2_proxy: CharmVersion
 
 
 AzureInfo = TypedDict(

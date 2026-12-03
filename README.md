@@ -80,6 +80,36 @@ spark.kubernetes.authenticate.driver.serviceAccountName=<spark-user>
 spark.kubernetes.namespace=<namespace>
 ```
 
+## Spark Jobs UI
+
+The Integration Hub provides a page listing running Spark applications, with
+links to each application's live Spark UI. Use it to inspect jobs, stages and
+executors while an application is running. For completed applications, use the
+Spark History Server.
+
+To enable access, integrate the Hub with a deployed Istio ingress charm using
+both `ingress` and `gateway-metadata` relations:
+
+```shell
+juju integrate spark-integration-hub-k8s:ingress istio-ingress-k8s:ingress
+juju integrate spark-integration-hub-k8s:gateway-metadata istio-ingress-k8s:gateway-metadata
+```
+
+Both relations must connect to the same ingress application (in our case Istio Ingress). Replace
+`istio-ingress-k8s` with its application name in your deployment.
+
+Run applications using a Charmed Spark service account monitored by the Hub.
+For example, to monitor the account created in the Usage section:
+
+```shell
+juju config spark-integration-hub-k8s monitored-service-accounts="<namespace>:<spark-user>"
+```
+
+Wait for its configuration to be updated before submitting the application.
+Run `juju status` to find the index URL in the Hub's status message. Open that
+URL and select **Open UI** for an application. Refresh the page to update the
+list; a newly starting application's UI may take a moment to become available.
+
 ## Contributing
 
 Please see the [Juju SDK docs](https://juju.is/docs/sdk) for guidelines on enhancements

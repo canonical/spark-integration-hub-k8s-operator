@@ -17,6 +17,7 @@ import pytest
 import yaml
 from botocore.client import Config
 from dotenv import load_dotenv
+from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
 
 from .helpers.spark import run_service_account_registry
 from .types import AzureInfo, CharmVersion, IntegrationTestsCharms, S3Info
@@ -46,7 +47,7 @@ def pytest_addoption(parser):
     )
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def charm_versions() -> IntegrationTestsCharms:
     return IntegrationTestsCharms(
         s3=CharmVersion(name="s3-integrator", channel="2/edge", base="ubuntu@24.04", alias="s3"),
@@ -78,6 +79,19 @@ def charm_versions() -> IntegrationTestsCharms:
             base="ubuntu@22.04",
             alias="istio-beacon-k8s",
             trust=True,
+        ),
+        istio_ingress=CharmVersion(
+            name="istio-ingress-k8s",
+            channel="2/stable",
+            base="ubuntu@24.04",
+            alias="istio-ingress-k8s",
+            trust=True,
+        ),
+        oauth2_proxy=CharmVersion(
+            name="oauth2-proxy-k8s",
+            channel="latest/edge",
+            base="ubuntu@22.04",
+            alias="oauth2-proxy",
         ),
     )
 
@@ -251,3 +265,28 @@ def juju(request: pytest.FixtureRequest, platform: str):
 @pytest.fixture(scope="module")
 def lightkube_client() -> lightkube.Client:
     return lightkube.Client()
+
+
+@pytest.fixture(scope="session")
+def browser() -> Iterable[Browser]:
+    """Provide a headless browser for UI tests."""
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def context(browser: Browser) -> Iterable[BrowserContext]:
+    """Provide a fresh browser context for each UI test."""
+    context = browser.new_context(ignore_https_errors=True)
+    yield context
+    context.close()
+
+
+@pytest.fixture
+def page(context: BrowserContext) -> Iterable[Page]:
+    """Provide a browser page for each UI test."""
+    page = context.new_page()
+    yield page
+    page.close()

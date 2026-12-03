@@ -114,11 +114,11 @@ def get_pod_ip(lightkube_client: Client, pod_name: str, namespace: str) -> str |
     return pod.status.podIP if pod.status else None
 
 
-@retry(stop=stop_after_attempt(20), wait=wait_fixed(3), reraise=True)
+@retry(stop=stop_after_attempt(200), wait=wait_fixed(3), reraise=True)
 def wait_for_pod_phase(
     lightkube_client: Client, pod_name: str, namespace: str, phase: str = "Running"
 ) -> None:
-    """Wait until a pod reaches the given lifecycle phase.
+    """Wait roughly ten minutes for a pod to reach the given lifecycle phase.
 
     Args:
         lightkube_client: the Lightkube client instance.

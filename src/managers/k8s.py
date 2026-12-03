@@ -11,11 +11,11 @@ from functools import cached_property
 from httpx2 import HTTPStatusError
 from lightkube.core.client import Client, LabelValue
 from lightkube.core.exceptions import ApiError
-from lightkube.generic_resource import create_namespaced_resource
 from lightkube.models import authorization_v1
 from lightkube.resources.authorization_v1 import SelfSubjectAccessReview
 from lightkube.resources.core_v1 import Namespace, Secret
 
+from common.types import HTTPRoute
 from common.utils import WithLogging
 from constants import INTEGRATION_HUB_LABEL
 
@@ -55,13 +55,10 @@ class KubernetesManager(WithLogging):
 
     def delete_ui_resources(self, owner: str) -> None:
         """Clean up this hub's UI routes without touching account-watcher policies."""
-        resource = create_namespaced_resource(
-            "gateway.networking.k8s.io", "v1", "HTTPRoute", "httproutes"
-        )
         try:
             objects = list(
                 self.client.list(
-                    resource,
+                    HTTPRoute,
                     namespace="*",
                     labels={"spark.canonical.com/ui-integration-hub": owner},
                 )
@@ -75,7 +72,7 @@ class KubernetesManager(WithLogging):
         for obj in objects:
             assert obj.metadata and obj.metadata.name and obj.metadata.namespace
             try:
-                self.client.delete(resource, obj.metadata.name, namespace=obj.metadata.namespace)
+                self.client.delete(HTTPRoute, obj.metadata.name, namespace=obj.metadata.namespace)
             except ApiError as exc:
                 if exc.status.code != 404:
                     raise

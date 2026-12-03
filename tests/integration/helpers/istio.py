@@ -127,15 +127,16 @@ def client_application_authorization_policy_exists(
 
 
 def deploy_istio_mesh_setup(
-    juju: jubilant.Juju,
-    charm_versions: IntegrationTestsCharms,
+    juju: jubilant.Juju, charm_versions: IntegrationTestsCharms, deploy_istio: bool = True
 ) -> None:
     """Deploy the Istio mesh setup."""
-    logger.info("Deploying Istio K8s charm")
-    juju.deploy(**charm_versions.istio.deploy_dict())
-    juju.wait(
-        lambda status: jubilant.all_active(status, charm_versions.istio.application_name), delay=5
-    )
+    if deploy_istio:
+        logger.info("Deploying Istio K8s charm")
+        juju.deploy(**charm_versions.istio.deploy_dict())
+        juju.wait(
+            lambda status: jubilant.all_active(status, charm_versions.istio.application_name),
+            delay=5,
+        )
 
     logger.info("Deploying Istio beacon charm")
     juju.deploy(**charm_versions.istio_beacon.deploy_dict())

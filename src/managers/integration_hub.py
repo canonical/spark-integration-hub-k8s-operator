@@ -36,6 +36,7 @@ from core.domain import (
 from core.workload import IntegrationHubWorkloadBase
 from managers.azure_storage import AzureStorageManager
 from managers.ingress import IngressManager
+from managers.k8s import KubernetesManager
 from managers.s3 import S3Manager
 from managers.tls import TLSManager
 
@@ -58,13 +59,13 @@ class IntegrationHubConfig(WithLogging):
         service_mesh: bool = False,
         ingress: IngressUrl | None = None,
         gateway: GatewayMetadata | None = None,
-        ui_authorized_users: str | None = None,
+        authorized_users: str | None = None,
     ):
         self.context = context
         self.service_mesh = service_mesh
         self._ingress = ingress
         self._gateway = gateway
-        self.ui_authorized_users = ui_authorized_users
+        self.authorized_users = authorized_users
         self.s3 = S3Manager(s3) if s3 else None
         self.azure_storage = AzureStorageManager(azure_storage) if azure_storage else None
         self.pushgateway = pushgateway
@@ -75,19 +76,19 @@ class IntegrationHubConfig(WithLogging):
     def ingress(self) -> IngressManager:
         """Return the manager of the live Spark UI exposure."""
         return IngressManager(
-            self.context.ui_owner, self._ingress, self._gateway, self.ui_authorized_users
+            self.context.ui_owner, self._ingress, self._gateway, self.authorized_users
         )
 
     @property
     def _auth_conf(self) -> dict[str, str]:
         """Use the History Server's servlet filter for live application UIs."""
-        if self.ui_authorized_users is None:
+        if self.authorized_users is None:
             return {}
         filter_class = "com.canonical.charmedspark.history.AuthorizationServletFilter"
         return {
             "spark.ui.filters": filter_class,
             f"spark.{filter_class}.param.authorizedParameter": OAUTH2_PROXY_HEADERS[1],
-            f"spark.{filter_class}.param.authorizedEntities": self.ui_authorized_users,
+            f"spark.{filter_class}.param.authorizedEntities": self.authorized_users,
         }
 
     @staticmethod
@@ -376,6 +377,13 @@ class IntegrationHubManager(WithLogging):
             ]
         )
 
+    def _cleanup_disabled_ui_routes(self, *, ui_enabled: bool) -> None:
+        """Delete the Hub's routes when UI services are disabled."""
+        if not ui_enabled:
+            KubernetesManager(self.context.model.app.name).delete_ui_resources(
+                self.context.ui_owner
+            )
+
     def update(
         self,
         set_s3_none: bool = False,
@@ -395,7 +403,7 @@ class IntegrationHubManager(WithLogging):
         service_mesh = not set_service_mesh_none and bool(self.context.service_mesh_relation)
         ingress = None if set_ingress_none else self.context.ingress
         gateway = None if set_gateway_metadata_none else self.context.gateway_metadata
-        ui_authorized_users = None if set_oauth2_proxy_none else self.context.ui_authorized_users
+        authorized_users = None if set_oauth2_proxy_none else self.context.authorized_users
         hub_conf = self.config
 
         self.logger.debug("Update")
@@ -421,7 +429,7 @@ class IntegrationHubManager(WithLogging):
             service_mesh,
             ingress,
             gateway,
-            ui_authorized_users,
+            authorized_users,
         )
 
         if any(
@@ -479,6 +487,9 @@ class IntegrationHubManager(WithLogging):
                     )
             self.workload.set_environment(environ)
             self.workload.restart()
+
+        # Keep cleanup retryable even if a previous attempt already wrote the new config.
+        self._cleanup_disabled_ui_routes(ui_enabled=bool(ingress and gateway))
 
         if self.context.charm.unit.is_leader():
             for sa in self.context.service_accounts:

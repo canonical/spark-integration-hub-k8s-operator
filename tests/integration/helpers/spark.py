@@ -6,6 +6,7 @@ import logging
 import subprocess
 
 import lightkube
+from lightkube.resources.core_v1 import Pod
 from tenacity import retry, stop_after_attempt, wait_fixed
 
 from .k8s import (
@@ -120,6 +121,19 @@ def wait_for_running_spark_workloads(
     executor_ip = get_pod_ip(lightkube_client, executor_pod, namespace=namespace)
     assert driver_ip and executor_ip, "Driver/executor pod has no IP yet"
     return driver_ip, executor_ip
+
+
+def submit_job_and_get_app_id(
+    lightkube_client: lightkube.Client, namespace: str, service_account: str
+) -> str:
+    """Submit a long-running job and return its running driver's application ID."""
+    run_long_spark_job(namespace=namespace, service_account=service_account)
+    wait_for_running_spark_workloads(lightkube_client, namespace=namespace)
+    drivers = get_spark_driver_pods(lightkube_client, namespace=namespace)
+    assert len(drivers) == 1
+    driver = lightkube_client.get(Pod, drivers[0], namespace=namespace)
+    assert driver.metadata and driver.metadata.labels
+    return driver.metadata.labels["spark-app-selector"]
 
 
 @retry(stop=stop_after_attempt(20), wait=wait_fixed(3), reraise=True)

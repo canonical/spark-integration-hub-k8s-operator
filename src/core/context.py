@@ -107,11 +107,9 @@ class Context(WithLogging):
         return self.model.get_relation(OAUTH2_PROXY_RELATION_NAME)
 
     @property
-    def ui_authorized_users(self) -> str | None:
+    def authorized_users(self) -> str | None:
         """Return the UI allowlist only when authentication is integrated."""
-        return (
-            str(self.charm.config["ui-authorized-users"]) if self.oauth2_proxy_relation else None
-        )
+        return str(self.charm.config["authorized-users"]) if self.oauth2_proxy_relation else None
 
     @property
     def oauth2_proxy_config(self) -> AuthProxyConfig | None:
