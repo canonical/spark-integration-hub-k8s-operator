@@ -109,6 +109,16 @@ def job_route_exists(
     namespace: str,
     app_id: str,
 ) -> bool:
+    """Check if a job route exists for the given application ID in the specified namespace.
+
+    Args:
+        lightkube_client: The Lightkube client to use for querying.
+        namespace: The namespace to check for the route.
+        app_id: The application ID to match against the route's labels.
+
+    Returns:
+        True if a matching route exists, False otherwise.
+    """
     routes = get_http_routes(
         lightkube_client=lightkube_client, namespace=namespace, ui_routes_only=True
     )

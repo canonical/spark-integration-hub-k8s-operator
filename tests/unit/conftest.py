@@ -55,13 +55,13 @@ def integration_hub_container(tmp_path):
                 "spark-ui-route-controller": {
                     "override": "replace",
                     "summary": "Spark driver Pod watcher and UI route controller",
-                    "command": "python3 -m app.route_controller",
+                    "command": "/bin/bash opt/hub/bin/route_controller.sh",
                     "startup": "disabled",
                 },
                 "spark-ui-index-server": {
                     "override": "replace",
                     "summary": "Read-only Spark application index",
-                    "command": "python3 -m app.ui_server",
+                    "command": "/bin/bash opt/hub/bin/spark_ui_server.sh",
                     "startup": "disabled",
                 },
             },

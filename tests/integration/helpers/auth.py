@@ -39,7 +39,9 @@ def deploy_identity_setup(checkout_dir: Path) -> None:
         check=True,
     )
     tutorial_dir = checkout_dir / "examples" / "tutorial"
+    logger.info("Initializing Terraform for the Identity Platform...")
     subprocess.run(["terraform", "init"], cwd=tutorial_dir, check=True)
+    logger.info("Applying the Identity Platform Terraform plan...")
     subprocess.run(
         ["terraform", "apply", "-auto-approve", "-var", 'kratos={config={enforce_mfa="false"}}'],
         cwd=tutorial_dir,
@@ -58,11 +60,13 @@ def deploy_identity_setup(checkout_dir: Path) -> None:
 def teardown_identity_setup(checkout_dir: Path) -> None:
     """Teardown the identity setup that was deployed using Terraform."""
     tutorial_dir = checkout_dir / "examples" / "tutorial"
+    logger.info("Tearing down the Identity Platform setup...")
     subprocess.run(
         ["terraform", "state", "rm", "juju_offer.send_ca_certificate"],
         cwd=tutorial_dir,
         check=True,
     )  # Upstream has duplicate resource for send_ca_cert, so "terraform destroy" crashes
+    logger.info("Destroying the Identity Platform Terraform resources...")
     subprocess.run(
         ["terraform", "destroy", "-auto-approve"],
         cwd=tutorial_dir,
@@ -76,6 +80,7 @@ def create_test_user(page: Page, *, email: str, username: str, password: str) ->
         raise ValueError("A password is required for the test user")
 
     iam = jubilant.Juju(model="iam")
+    logger.info(f"Creating admin user {email}...")
     task = iam.run(
         "kratos/0",
         "create-admin-account",
@@ -88,6 +93,7 @@ def create_test_user(page: Page, *, email: str, username: str, password: str) ->
     if not isinstance(recovery_code, str) or not recovery_code:
         raise ValueError("Kratos did not return a recovery code")
 
+    logger.info(f"Setting the password for {email} through the recovery link...")
     page.goto(recovery_link)
     page.get_by_label("Recovery code").fill(recovery_code)
     page.get_by_role("button", name="Submit", exact=True).click()
@@ -99,13 +105,14 @@ def create_test_user(page: Page, *, email: str, username: str, password: str) ->
 
 def login_test_user(page: Page, *, url: str, email: str, password: str) -> None:
     """Sign in a local user with MFA disabled in the test Identity Platform."""
-    page.pause()
+    logger.info(f"Signing in {email} at {url}...")
     page.goto(url)
     expect(page).to_have_url(re.compile(r"/ui/login(?:[?#]|$)"), timeout=30000)
     page.get_by_label("Email", exact=True).fill(email)
     page.get_by_role("textbox", name="Password Reset password").fill(password)
     page.get_by_role("button", name="Sign in", exact=True).click()
 
+    logger.info("Waiting to be redirected back to %s after sign in...", url)
     expect(page).to_have_url(
         re.compile(rf"^{re.escape(url.rstrip('/'))}/?(?:[?#].*)?$"), timeout=30000
     )

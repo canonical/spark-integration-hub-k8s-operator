@@ -52,6 +52,7 @@ def test_deploy_minimal_hub_setup(
     s3_credentials: S3Info,
 ) -> None:
     """Deploy integration hub along with S3 setup."""
+    logger.info("Deploying the Integration Hub setup...")
     deploy_integration_hub_setup(
         juju=juju,
         hub_charm=hub_charm,
@@ -67,6 +68,7 @@ def test_deploy_ingress_setup(
     charm_versions: IntegrationTestsCharms,
 ) -> None:
     """Deploy and integrate the ingress setup."""
+    logger.info("Deploying the ingress setup...")
     deploy_ingress_setup(
         juju=juju,
         charm_versions=charm_versions,
@@ -80,6 +82,7 @@ def test_route_from_ingress_to_hub(
     lightkube_client: lightkube.Client,
 ) -> None:
     """Check that a route from ingress to hub exists."""
+    logger.info("Checking the HTTPRoute from the ingress to the Hub...")
     routes = get_http_routes(lightkube_client=lightkube_client)
     assert len(routes) == 1
     route = routes[0]
@@ -106,6 +109,7 @@ def test_no_ui_routes_exist_initially(
     lightkube_client: lightkube.Client,
 ) -> None:
     """Check that no UI routes exist initially."""
+    logger.info("Checking that no UI routes exist before any job is submitted...")
     routes = get_http_routes(lightkube_client=lightkube_client, ui_routes_only=True)
     assert len(routes) == 0
 
@@ -117,15 +121,20 @@ def test_running_spark_job_creates_ui_route(
     lightkube_client: lightkube.Client,
 ) -> None:
     service_account_name, namespace = service_account
+    logger.info("Monitoring service account %s:%s...", namespace, service_account_name)
     juju.config(APP_NAME, {"monitored-service-accounts": f"{namespace}:{service_account_name}"})
     juju.wait(lambda status: jubilant.all_active(status) and jubilant.all_agents_idle(status))
+    logger.info("Waiting for the Hub configuration secret in namespace %s...", namespace)
     assert_eventually(
         lambda: integration_hub_secret_exists(lightkube_client, namespace, service_account_name),
         message="Integration Hub configuration was not created for the Spark service account",
     )
     try:
+        logger.info("Submitting a long-running Spark job...")
         run_long_spark_job(namespace=namespace, service_account=service_account_name)
+        logger.info("Waiting for the Spark workloads to be running...")
         wait_for_running_spark_workloads(lightkube_client, namespace=namespace)
+        logger.info("Checking the UI route created for the Spark job...")
         routes = get_http_routes(
             lightkube_client=lightkube_client, namespace=namespace, ui_routes_only=True
         )
@@ -191,9 +200,11 @@ def test_running_spark_job_creates_ui_route(
             for owner in route.metadata.ownerReferences or []
         ), "UI route must be garbage-collected with its driver Service"
     finally:
+        logger.info("Cleaning up Spark workloads in namespace %s...", namespace)
         cleanup_workload_pods(lightkube_client, namespace=namespace)
 
     # Assert that the routes have been cleaned up and no longer there
+    logger.info("Waiting for the UI routes to be cleaned up...")
     assert_eventually(
         lambda: (
             not get_http_routes(
@@ -214,14 +225,17 @@ def test_auth_policy_for_ingress_is_created_in_meshed_setup(
     if platform == "arm64":
         pytest.skip("Ambient mesh is not available on arm64 yet")
 
+    logger.info("Deploying the Istio mesh setup...")
     deploy_istio_mesh_setup(
         juju=juju,
         charm_versions=charm_versions,
         deploy_istio=False,  # At this point istio has already been deployed
     )
     service_account_name, namespace = service_account
+    logger.info("Monitoring service account %s:%s...", namespace, service_account_name)
     juju.config(APP_NAME, {"monitored-service-accounts": f"{namespace}:{service_account_name}"})
     juju.wait(lambda status: jubilant.all_active(status) and jubilant.all_agents_idle(status))
+    logger.info("Waiting for the Hub configuration secret in namespace %s...", namespace)
     assert_eventually(
         lambda: integration_hub_secret_exists(lightkube_client, namespace, service_account_name),
         message="Integration Hub configuration was not created for the Spark service account",
@@ -234,6 +248,7 @@ def test_auth_policy_for_ingress_is_created_in_meshed_setup(
         if relation["endpoint"] == "gateway-metadata"
     )
     gateway = json.loads(gateway_relation["application-data"]["metadata"])
+    logger.info("Waiting for the authorization policy for the ingress Gateway...")
     assert_eventually(
         lambda: client_application_authorization_policy_exists(
             lightkube_client=lightkube_client,
@@ -246,12 +261,14 @@ def test_auth_policy_for_ingress_is_created_in_meshed_setup(
     )
 
     # Remove the istio mesh relation
+    logger.info("Removing the service-mesh integration...")
     juju.remove_relation(
         f"{APP_NAME}:service-mesh", f"{charm_versions.istio_beacon.application_name}:service-mesh"
     )
     juju.wait(lambda status: jubilant.all_active(status, APP_NAME), delay=5)
 
     # Assert that the authorization policy for the ingress Gateway has been removed
+    logger.info("Waiting for the authorization policy for the ingress Gateway to be removed...")
     assert_eventually(
         lambda: (
             not client_application_authorization_policy_exists(

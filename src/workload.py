@@ -23,10 +23,10 @@ class IntegrationHub(IntegrationHubWorkloadBase, K8sWorkload, WithLogging):
     CONTAINER_LAYER = "integration-hub"
 
     INTEGRATION_HUB_SERVICE = "integration-hub"
-    UI_CONTROLLER_SERVICE = "spark-ui-route-controller"
+    UI_ROUTE_CONTROLLER_SERVICE = "spark-ui-route-controller"
     UI_INDEX_SERVER_SERVICE = "spark-ui-index-server"
 
-    SERVICES = (INTEGRATION_HUB_SERVICE, UI_CONTROLLER_SERVICE, UI_INDEX_SERVER_SERVICE)
+    SERVICES = (INTEGRATION_HUB_SERVICE, UI_ROUTE_CONTROLLER_SERVICE, UI_INDEX_SERVER_SERVICE)
 
     CONFS_PATH = "/etc/hub/conf"
     ENV_FILE = "/etc/hub/environment"
@@ -60,7 +60,7 @@ class IntegrationHub(IntegrationHubWorkloadBase, K8sWorkload, WithLogging):
                     "environment": self.envs,
                 },
                 # The charm explicitly starts UI services when exposure is configured.
-                self.UI_CONTROLLER_SERVICE: {
+                self.UI_ROUTE_CONTROLLER_SERVICE: {
                     "startup": "disabled",
                     "environment": self.envs,
                 },
@@ -93,6 +93,7 @@ class IntegrationHub(IntegrationHubWorkloadBase, K8sWorkload, WithLogging):
             self.logger.error(f"{self.paths.spark_properties} not found")
             raise FileNotFoundError(self.paths.spark_properties)
 
+        # Start UI related services only when both external URL and gateway metadata are available
         if ui_config["external_url"] and ui_config["gateway"]:
             self.container.start(*self.SERVICES)
         else:
@@ -121,7 +122,10 @@ class IntegrationHub(IntegrationHubWorkloadBase, K8sWorkload, WithLogging):
         if not ui_enabled:
             return True
         try:
-            return all(self.container.get_service(name).is_running() for name in self.SERVICES[1:])
+            ui_related_services = [self.UI_ROUTE_CONTROLLER_SERVICE, self.UI_INDEX_SERVER_SERVICE]
+            return all(
+                self.container.get_service(name).is_running() for name in ui_related_services
+            )
         except (ConnectionError, ModelError):
             self.logger.debug("Spark UI service has not been configured yet")
             return False

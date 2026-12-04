@@ -112,9 +112,11 @@ def wait_for_running_spark_workloads(
         A tuple of (driver_ip, executor_ip).
     """
     driver_pod = _wait_for_driver_pod(lightkube_client, namespace)
+    logger.info("Waiting for driver pod %s to be Running...", driver_pod)
     wait_for_pod_phase(lightkube_client, driver_pod, namespace=namespace, phase="Running")
 
     executor_pod = _wait_for_executor_pod(lightkube_client, namespace)
+    logger.info("Waiting for executor pod %s to be Running...", executor_pod)
     wait_for_pod_phase(lightkube_client, executor_pod, namespace=namespace, phase="Running")
 
     driver_ip = get_pod_ip(lightkube_client, driver_pod, namespace=namespace)
@@ -133,7 +135,9 @@ def submit_job_and_get_app_id(
     assert len(drivers) == 1
     driver = lightkube_client.get(Pod, drivers[0], namespace=namespace)
     assert driver.metadata and driver.metadata.labels
-    return driver.metadata.labels["spark-app-selector"]
+    app_id = driver.metadata.labels["spark-app-selector"]
+    logger.info("Spark job is running with application ID %s", app_id)
+    return app_id
 
 
 @retry(stop=stop_after_attempt(20), wait=wait_fixed(3), reraise=True)
@@ -224,4 +228,5 @@ def cleanup_workload_pods(
         ) + get_spark_executor_pods(lightkube_client, namespace=namespace)
 
     for pod_name in pod_names:
+        logger.info("Cleaning up workload pod %s in namespace %s...", pod_name, namespace)
         delete_pod(lightkube_client, pod_name, namespace=namespace)

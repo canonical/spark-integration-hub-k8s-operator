@@ -15,7 +15,6 @@ object-storage-charmlib = "^1.0.0"
 charmlibs-interfaces-service-mesh = "^1.0.2"
 canonical-service-mesh = "^0.3.1"
 charmlibs-interfaces-gateway-metadata = ">=1,<2"
-jsonschema = ">=4"
 
 [tool.poetry.group.charm-libs.dependencies]
 ops = "^3.0"
@@ -26,6 +25,8 @@ pydantic = "^2"
 pyyaml = "*"
 # loki_k8s/v1/loki_push_api.py
 cosl = "*"
+# oauth2_proxy_k8s/v0/auth_proxy.py
+jsonschema = "*"
 
 [tool.poetry.group.format]
 optional = true

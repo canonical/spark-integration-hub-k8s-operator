@@ -8,9 +8,8 @@ from pathlib import Path
 import jubilant
 import yaml
 from lightkube import Client
-from lightkube.generic_resource import create_namespaced_resource
 
-from ..types import IntegrationTestsCharms
+from ..types import AuthorizationPolicy, IntegrationTestsCharms
 from .integration_hub import MANAGED_BY_INTEGRATION_HUB, MANAGED_BY_LABEL
 
 logger = logging.getLogger(__name__)
@@ -18,12 +17,6 @@ logger = logging.getLogger(__name__)
 METADATA = yaml.safe_load(Path("./metadata.yaml").read_text())
 APP_NAME = METADATA["name"]
 
-AuthorizationPolicy = create_namespaced_resource(
-    group="security.istio.io",
-    version="v1",
-    kind="AuthorizationPolicy",
-    plural="authorizationpolicies",
-)
 
 # Owner label the integration hub stamps on every policy it creates for a workload.
 WORKLOAD_SERVICE_ACCOUNT_LABEL = "spark.canonical.com/workload-service-account"

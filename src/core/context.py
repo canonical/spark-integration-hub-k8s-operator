@@ -226,10 +226,12 @@ class Status(Enum):
     INVALID_S3_CREDENTIALS = BlockedStatus("Invalid S3 credentials")
     NOT_RUNNING = BlockedStatus("Integration Hub is not running. Please check logs.")
     MISSING_UI_RELATION = BlockedStatus(
-        "Live Spark UI requires both ingress and gateway-metadata from the same Istio ingress."
+        "Spark UI requires both 'ingress' and 'gateway-metadata' relations."
     )
     WAITING_UI_RELATIONS = MaintenanceStatus("Waiting for ingress URL and Gateway metadata")
-    MISSING_AUTH_INGRESS = BlockedStatus("Missing ingress integration for OAuth2 proxy")
+    MISSING_AUTH_INGRESS = BlockedStatus(
+        "Missing 'ingress' relation, required when using OAuth2 proxy"
+    )
     NOT_TRUSTED = BlockedStatus("Run `juju trust {app} --scope=cluster`. Needed to run.")
     MULTIPLE_OBJECT_STORAGE_RELATIONS = BlockedStatus(
         "Integration Hub can be related to only one storage backend at a time."

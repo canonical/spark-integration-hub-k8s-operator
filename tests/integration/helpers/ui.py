@@ -4,13 +4,18 @@
 
 """Helpers for testing the Spark UI index and job UI."""
 
+import logging
+
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, expect
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_fixed
 
+logger = logging.getLogger(__name__)
+
 
 def assert_job_ui_accessible(page: Page, ingress_url: str, namespace: str, app_id: str) -> None:
     """Check that the index lists the job and its Spark UI opens."""
+    logger.info("Checking that the index at %s lists application %s...", ingress_url, app_id)
     rows = page.locator("tbody tr")
     for attempt in Retrying(
         stop=stop_after_attempt(12),
@@ -26,6 +31,7 @@ def assert_job_ui_accessible(page: Page, ingress_url: str, namespace: str, app_i
             expect(rows.first.get_by_text(namespace, exact=True)).to_be_visible()
             expect(rows.first.get_by_text(app_id, exact=True)).to_be_visible()
 
+    logger.info("Opening the Spark UI of application %s from the index...", app_id)
     with page.expect_popup() as popup:
         rows.first.get_by_role("link", name="Open UI for").click()
     spark_ui = popup.value
