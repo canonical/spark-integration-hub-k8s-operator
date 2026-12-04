@@ -320,6 +320,7 @@ class IntegrationHubManager(WithLogging):
         self.context = context
         self.config = config
         self.tls = TLSManager(context, workload)
+        self.k8s = KubernetesManager(context.model.app.name)
 
     def _compare_and_update_file(self, content: str, file_path: str) -> bool:
         """Update the file at given file_path with given content.
@@ -377,62 +378,9 @@ class IntegrationHubManager(WithLogging):
             ]
         )
 
-    def _cleanup_disabled_ui_routes(self, *, ui_enabled: bool) -> None:
-        """Delete the Hub's routes when UI services are disabled."""
-        if not ui_enabled:
-            KubernetesManager(self.context.model.app.name).delete_ui_resources(
-                self.context.ui_owner
-            )
-
-    def update(
-        self,
-        set_s3_none: bool = False,
-        set_azure_storage_none: bool = False,
-        set_pushgateway_none: bool = False,
-        set_loki_url_none: bool = False,
-        set_service_mesh_none: bool = False,
-        set_ingress_none: bool = False,
-        set_gateway_metadata_none: bool = False,
-        set_oauth2_proxy_none: bool = False,
-    ) -> None:
-        """Update the Integration Hub service if needed."""
-        s3 = None if set_s3_none else self.context.s3
-        azure_storage = None if set_azure_storage_none else self.context.azure_storage
-        pushgateway = None if set_pushgateway_none else self.context.pushgateway
-        loki_url = None if set_loki_url_none else self.context.loki_url
-        service_mesh = not set_service_mesh_none and bool(self.context.service_mesh_relation)
-        ingress = None if set_ingress_none else self.context.ingress
-        gateway = None if set_gateway_metadata_none else self.context.gateway_metadata
-        authorized_users = None if set_oauth2_proxy_none else self.context.authorized_users
-        hub_conf = self.config
-
-        self.logger.debug("Update")
-
-        # update TLS configuration if needed. This is needed to be done before generating the config file since the presence of TLS configuration can impact the generated config (e.g., presence of truststore related properties in case of S3 with TLS).
-        try:
-            self.tls.reset()
-        except Exception as e:
-            self.logger.warning(f"Failed to reset truststore path: {e}.")
-        finally:
-            self.context.cluster.set_truststore_path("")
-        if s3 and s3.tls_ca_chain:
-            self.logger.info("Updating TLS configuration...")
-            self.tls.import_ca("\n".join(s3.tls_ca_chain))
-
-        config = IntegrationHubConfig(
-            self.context,
-            s3,
-            azure_storage,
-            pushgateway,
-            hub_conf,
-            loki_url,
-            service_mesh,
-            ingress,
-            gateway,
-            authorized_users,
-        )
-
-        if any(
+    def sync_config_files(self, config) -> bool:
+        """Update the config files only if necessary (meaning that they have changed) and return if update was."""
+        return any(
             [
                 self._compare_and_update_file(
                     config.contents, str(self.workload.paths.spark_properties)
@@ -457,7 +405,62 @@ class IntegrationHubManager(WithLogging):
                     str(self.workload.paths.allowlist),
                 ),
             ]
-        ):
+        )
+
+    def _refresh_s3_truststore(self, s3) -> None:
+        """Refresh the S3 truststore when S3 with TLS is configured."""
+        try:
+            self.tls.reset()
+        except Exception as e:
+            self.logger.warning(f"Failed to reset truststore path: {e}.")
+        finally:
+            self.context.cluster.set_truststore_path("")
+        if s3 and s3.tls_ca_chain:
+            self.logger.info("Updating TLS configuration...")
+            self.tls.import_ca("\n".join(s3.tls_ca_chain))
+
+    def update(
+        self,
+        set_s3_none: bool = False,
+        set_azure_storage_none: bool = False,
+        set_pushgateway_none: bool = False,
+        set_loki_url_none: bool = False,
+        set_service_mesh_none: bool = False,
+        set_ingress_none: bool = False,
+        set_gateway_metadata_none: bool = False,
+        set_oauth2_proxy_none: bool = False,
+    ) -> None:
+        """Update the Integration Hub service if needed."""
+        s3 = None if set_s3_none else self.context.s3
+        azure_storage = None if set_azure_storage_none else self.context.azure_storage
+        pushgateway = None if set_pushgateway_none else self.context.pushgateway
+        loki_url = None if set_loki_url_none else self.context.loki_url
+        service_mesh = not set_service_mesh_none and bool(self.context.service_mesh_relation)
+        ingress = None if set_ingress_none else self.context.ingress
+        gateway = None if set_gateway_metadata_none else self.context.gateway_metadata
+        authorized_users = None if set_oauth2_proxy_none else self.context.authorized_users
+        hub_conf = self.config
+
+        # update TLS configuration if needed.
+        # This is needed to be done before generating the config file since the presence of TLS
+        # configuration can impact the generated config (e.g., presence of truststore related properties in case of S3 with TLS).
+        self._refresh_s3_truststore(s3)
+
+        config = IntegrationHubConfig(
+            self.context,
+            s3,
+            azure_storage,
+            pushgateway,
+            hub_conf,
+            loki_url,
+            service_mesh,
+            ingress,
+            gateway,
+            authorized_users,
+        )
+
+        config_changed = self.sync_config_files(config)
+        if config_changed:
             self.logger.info("Updating integration hub config...")
             environ: dict[str, str | None] = {
                 "SPARK_PROPERTIES_FILE": str(self.workload.paths.spark_properties),
@@ -488,8 +491,10 @@ class IntegrationHubManager(WithLogging):
             self.workload.set_environment(environ)
             self.workload.restart()
 
-        # Keep cleanup retryable even if a previous attempt already wrote the new config.
-        self._cleanup_disabled_ui_routes(ui_enabled=bool(ingress and gateway))
+        # Delete the UI routes if the ingress or gateway is not available.
+        if self.k8s.trusted() and not (ingress and gateway):
+            self.logger.info("Cleaning up disabled UI routes...")
+            self.k8s.delete_ui_resources(self.context.ui_owner)
 
         if self.context.charm.unit.is_leader():
             for sa in self.context.service_accounts:
