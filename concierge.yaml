@@ -30,3 +30,5 @@ host:
       channel: squid/stable
     spark-client:
       channel: 3.5/edge
+    terraform:
+      channel: latest/stable

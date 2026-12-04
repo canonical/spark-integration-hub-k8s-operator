@@ -3,6 +3,7 @@
 
 from typing import TypedDict
 
+from lightkube.generic_resource import create_namespaced_resource
 from pydantic import BaseModel
 
 
@@ -46,6 +47,8 @@ class IntegrationTestsCharms(BaseModel):
     grafana_agent: CharmVersion
     istio: CharmVersion
     istio_beacon: CharmVersion
+    istio_ingress: CharmVersion
+    oauth2_proxy: CharmVersion
 
 
 AzureInfo = TypedDict(
@@ -69,4 +72,12 @@ S3Info = TypedDict(
         "path": str,
         "ca_bundle_path": str,
     },
+)
+
+
+AuthorizationPolicy = create_namespaced_resource(
+    group="security.istio.io",
+    version="v1",
+    kind="AuthorizationPolicy",
+    plural="authorizationpolicies",
 )

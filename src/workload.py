@@ -23,6 +23,10 @@ class IntegrationHub(IntegrationHubWorkloadBase, K8sWorkload, WithLogging):
     CONTAINER_LAYER = "integration-hub"
 
     INTEGRATION_HUB_SERVICE = "integration-hub"
+    UI_ROUTE_CONTROLLER_SERVICE = "spark-ui-route-controller"
+    UI_INDEX_SERVER_SERVICE = "spark-ui-index-server"
+
+    SERVICES = (INTEGRATION_HUB_SERVICE, UI_ROUTE_CONTROLLER_SERVICE, UI_INDEX_SERVER_SERVICE)
 
     CONFS_PATH = "/etc/hub/conf"
     ENV_FILE = "/etc/hub/environment"
@@ -52,8 +56,18 @@ class IntegrationHub(IntegrationHubWorkloadBase, K8sWorkload, WithLogging):
             "description": "pebble config layer for spark integration hub",
             "services": {
                 self.INTEGRATION_HUB_SERVICE: {
+                    "startup": "enabled",
                     "environment": self.envs,
-                }
+                },
+                # The charm explicitly starts UI services when exposure is configured.
+                self.UI_ROUTE_CONTROLLER_SERVICE: {
+                    "startup": "disabled",
+                    "environment": self.envs,
+                },
+                self.UI_INDEX_SERVER_SERVICE: {
+                    "startup": "disabled",
+                    "environment": self.envs,
+                },
             },
         }
         self.logger.info(f"Layer: {json.dumps(layer)}")
@@ -61,12 +75,14 @@ class IntegrationHub(IntegrationHubWorkloadBase, K8sWorkload, WithLogging):
 
     def start(self) -> None:
         """Execute business-logic for starting the workload."""
+        ui_config = json.loads("\n".join(self.read(str(self.paths.ui_config))))
         layer: dict = dict(self.container.get_plan().to_dict())
+        overrides = self._spark_integration_hub_layer
 
-        layer["services"][self.INTEGRATION_HUB_SERVICE] = (
-            layer["services"][self.INTEGRATION_HUB_SERVICE]
-            | self._spark_integration_hub_layer["services"][self.INTEGRATION_HUB_SERVICE]
-        )
+        for service in self.SERVICES:
+            layer["services"][service] = (
+                layer["services"][service] | overrides["services"][service]
+            )
 
         # Temporal fix to restart the container when the watch process fails
         layer["services"][self.INTEGRATION_HUB_SERVICE]["on-failure"] = "restart"
@@ -77,19 +93,22 @@ class IntegrationHub(IntegrationHubWorkloadBase, K8sWorkload, WithLogging):
             self.logger.error(f"{self.paths.spark_properties} not found")
             raise FileNotFoundError(self.paths.spark_properties)
 
-        # Push an updated layer with the new config
-        self.container.restart(self.INTEGRATION_HUB_SERVICE)
+        # Start UI related services only when both external URL and gateway metadata are available
+        if ui_config["external_url"] and ui_config["gateway"]:
+            self.container.start(*self.SERVICES)
+        else:
+            self.container.start(self.INTEGRATION_HUB_SERVICE)
 
     def stop(self) -> None:
         """Execute business-logic for stopping the workload."""
-        self.container.stop(self.INTEGRATION_HUB_SERVICE)
+        self.container.stop(*self.SERVICES)
 
     def ready(self) -> bool:
         """Check whether the service is ready to be used."""
         return self.container.can_connect()
 
-    def active(self) -> bool:
-        """Return the health of the service."""
+    def active(self, *, ui_enabled: bool) -> bool:
+        """Return whether required workload services are running."""
         if not self.ready():
             return False
         try:
@@ -98,7 +117,18 @@ class IntegrationHub(IntegrationHubWorkloadBase, K8sWorkload, WithLogging):
             self.logger.debug(f"Service {self.INTEGRATION_HUB_SERVICE} not running")
             return False
 
-        return service.is_running()
+        if not service.is_running():
+            return False
+        if not ui_enabled:
+            return True
+        try:
+            ui_related_services = [self.UI_ROUTE_CONTROLLER_SERVICE, self.UI_INDEX_SERVER_SERVICE]
+            return all(
+                self.container.get_service(name).is_running() for name in ui_related_services
+            )
+        except (ConnectionError, ModelError):
+            self.logger.debug("Spark UI service has not been configured yet")
+            return False
 
     def set_environment(self, env: dict[str, str | None]) -> None:
         """Set environment for workload."""

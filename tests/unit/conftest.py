@@ -2,6 +2,7 @@
 # See LICENSE file for licensing details.
 
 from dataclasses import replace
+from unittest.mock import patch
 
 import pytest
 from ops import pebble
@@ -21,10 +22,11 @@ def integration_hub_charm():
 @pytest.fixture
 def integration_hub_ctx(integration_hub_charm):
     """Provide fixture for scenario context based on the SparkIntegrationHub charm."""
-    return Context(
-        charm_type=integration_hub_charm,
-        juju_version="3.4.2",  # Note(rgildein): Pebble LogForwarding require Juju 3.4 or higher
-    )
+    with patch("managers.k8s.KubernetesManager.delete_ui_resources"):
+        yield Context(
+            charm_type=integration_hub_charm,
+            juju_version="3.4.2",  # Note(rgildein): Pebble LogForwarding require Juju 3.4 or higher
+        )
 
 
 @pytest.fixture
@@ -50,6 +52,18 @@ def integration_hub_container(tmp_path):
                         "SPARK_PROPERTIES_FILE": "/etc/hub/conf/spark-properties.conf"
                     },
                 },
+                "spark-ui-route-controller": {
+                    "override": "replace",
+                    "summary": "Spark driver Pod watcher and UI route controller",
+                    "command": "/bin/bash opt/hub/bin/route_controller.sh",
+                    "startup": "disabled",
+                },
+                "spark-ui-index-server": {
+                    "override": "replace",
+                    "summary": "Read-only Spark application index",
+                    "command": "/bin/bash opt/hub/bin/spark_ui_server.sh",
+                    "startup": "disabled",
+                },
             },
         }
     )
@@ -60,7 +74,11 @@ def integration_hub_container(tmp_path):
         name=CONTAINER,
         can_connect=True,
         layers={"base": layer},
-        service_statuses={"integration-hub": pebble.ServiceStatus.ACTIVE},
+        service_statuses={
+            "integration-hub": pebble.ServiceStatus.ACTIVE,
+            "spark-ui-route-controller": pebble.ServiceStatus.ACTIVE,
+            "spark-ui-index-server": pebble.ServiceStatus.ACTIVE,
+        },
         mounts={"etc": etc},
     )
 

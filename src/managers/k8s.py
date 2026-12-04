@@ -8,12 +8,14 @@ import fnmatch
 import re
 from functools import cached_property
 
+from httpx2 import HTTPStatusError
 from lightkube.core.client import Client, LabelValue
 from lightkube.core.exceptions import ApiError
 from lightkube.models import authorization_v1
 from lightkube.resources.authorization_v1 import SelfSubjectAccessReview
 from lightkube.resources.core_v1 import Namespace, Secret
 
+from common.types import HTTPRoute
 from common.utils import WithLogging
 from constants import INTEGRATION_HUB_LABEL
 
@@ -50,6 +52,31 @@ class KubernetesManager(WithLogging):
             )
         except ApiError:
             return False
+
+    def delete_ui_resources(self, owner: str) -> None:
+        """Clean up this hub's UI routes without touching account-watcher policies."""
+        try:
+            objects = list(
+                self.client.list(
+                    HTTPRoute,
+                    namespace="*",
+                    labels={"spark.canonical.com/ui-integration-hub": owner},
+                )
+            )
+        except HTTPStatusError as exc:
+            # A missing CRD yields a text/plain 404, which lightkube does not wrap in ApiError.
+            if exc.response.status_code == 404:
+                self.logger.debug("HTTPRoute CRD is not installed")
+                return
+            raise
+        for obj in objects:
+            assert obj.metadata and obj.metadata.name and obj.metadata.namespace
+            try:
+                self.client.delete(HTTPRoute, obj.metadata.name, namespace=obj.metadata.namespace)
+            except ApiError as exc:
+                if exc.status.code != 404:
+                    raise
+                self.logger.debug("UI route already garbage-collected: %s", obj.metadata.name)
 
     @staticmethod
     def get_allowed_namespaces(allowlist: list[str]) -> set[str]:

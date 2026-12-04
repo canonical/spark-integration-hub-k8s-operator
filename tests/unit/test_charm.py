@@ -4,15 +4,17 @@
 import json
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 import yaml
-from ops import ActiveStatus, BlockedStatus, MaintenanceStatus
+from ops import ActiveStatus, BlockedStatus, MaintenanceStatus, pebble
 from ops.testing import Container, Context, Relation, State
 
 from charm import SparkIntegrationHub
 from constants import CONTAINER
+from core.domain import User
+from workload import IntegrationHub
 
 CONFIG = yaml.safe_load(Path("./config.yaml").read_text())
 METADATA = yaml.safe_load(Path("./metadata.yaml").read_text())
@@ -49,6 +51,114 @@ def test_start_integration_hub(integration_hub_ctx: Context[SparkIntegrationHub]
     )
     out = integration_hub_ctx.run(integration_hub_ctx.on.install(), state)
     assert out.unit_status == MaintenanceStatus("Waiting for Pebble")
+
+
+@pytest.mark.parametrize(
+    ("external_url", "gateway"),
+    [
+        (None, None),
+        ("https://example.com/spark", None),
+        (None, {"gateway_name": "gateway"}),
+        ("https://example.com/spark", {"gateway_name": "gateway"}),
+    ],
+)
+def test_restart_only_configured_ui_services(
+    integration_hub_container: Container, external_url, gateway
+) -> None:
+    container = MagicMock()
+    container.get_plan.return_value.to_dict.return_value = integration_hub_container.layers[
+        "base"
+    ].to_dict()
+    workload = IntegrationHub(container, User(name="_daemon_", group="_daemon_"))
+    workload._envs = {}
+    enabled = bool(external_url and gateway)
+    with (
+        patch.object(
+            workload,
+            "read",
+            return_value=[json.dumps({"external_url": external_url, "gateway": gateway})],
+        ),
+        patch.object(workload, "exec") as cleanup,
+    ):
+        workload.restart()
+    services = container.add_layer.call_args.args[1]["services"]
+    assert services[workload.INTEGRATION_HUB_SERVICE]["startup"] == "enabled"
+    for name in workload.SERVICES[1:]:
+        assert services[name]["startup"] == "disabled"
+    if enabled:
+        container.start.assert_called_once_with(*workload.SERVICES)
+    else:
+        container.start.assert_called_once_with(workload.INTEGRATION_HUB_SERVICE)
+    container.stop.assert_called_once_with(*workload.SERVICES)
+    container.restart.assert_not_called()
+    cleanup.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("ui_ready", "stopped_service", "expected_status"),
+    [
+        (False, "spark-ui-route-controller", ActiveStatus("")),
+        (False, "spark-ui-index-server", ActiveStatus("")),
+        (
+            False,
+            "integration-hub",
+            BlockedStatus("Integration Hub is not running. Please check logs."),
+        ),
+        (
+            True,
+            "spark-ui-route-controller",
+            BlockedStatus("Integration Hub is not running. Please check logs."),
+        ),
+        (
+            True,
+            "spark-ui-index-server",
+            BlockedStatus("Integration Hub is not running. Please check logs."),
+        ),
+        (True, None, ActiveStatus("Serving Spark UI index at https://example.com/spark")),
+    ],
+)
+def test_ui_service_status(
+    integration_hub_ctx: Context[SparkIntegrationHub],
+    integration_hub_container: Container,
+    ui_ready: bool,
+    stopped_service: str | None,
+    expected_status,
+) -> None:
+    statuses = dict(integration_hub_container.service_statuses)
+    if stopped_service:
+        statuses[stopped_service] = pebble.ServiceStatus.INACTIVE
+    container = replace(integration_hub_container, service_statuses=statuses)
+    relations = []
+    if ui_ready:
+        relations = [
+            Relation(
+                endpoint="ingress",
+                interface="ingress",
+                remote_app_name="istio-ingress",
+                remote_app_data={"ingress": json.dumps({"url": "https://example.com/spark"})},
+            ),
+            Relation(
+                endpoint="gateway-metadata",
+                interface="gateway_metadata",
+                remote_app_name="istio-ingress",
+                remote_app_data={
+                    "metadata": json.dumps(
+                        {
+                            "namespace": "istio",
+                            "gateway_name": "gateway",
+                            "deployment_name": "ingress",
+                            "service_account": "ingress",
+                        }
+                    )
+                },
+            ),
+        ]
+    with patch("managers.k8s.KubernetesManager.trusted", return_value=True):
+        state = integration_hub_ctx.run(
+            integration_hub_ctx.on.update_status(),
+            State(containers=[container], relations=relations),
+        )
+    assert state.unit_status == expected_status
 
 
 @patch("workload.IntegrationHub.exec")
@@ -429,6 +539,7 @@ def test_config_changed_properties_updated(
     with (
         patch("managers.k8s.KubernetesManager.__init__", return_value=None),
         patch("managers.k8s.KubernetesManager.trusted", return_value=True),
+        patch("managers.k8s.KubernetesManager.delete_ui_resources"),
     ):
         out = ctx.run(ctx.on.config_changed(), state)  # relation changed
 
