@@ -38,7 +38,7 @@ resources:
     type: oci-image
     description: OCI image for the Spark Integration Hub Charm
     # oci-tag=3-22.04_edge
-    upstream-source: ghcr.io/canonical/spark-integration-hub@sha256:606a65212791c656d20ee37e5142cbe69a934036c3c0e5efd786ba7a77ab579e 
+    upstream-source: ghcr.io/canonical/spark-integration-hub@sha256:860a046b84440b66c8a4a7156e2cc43161601e891029db35ffe6b5c85fbcaf71 
 
 
 peers:
