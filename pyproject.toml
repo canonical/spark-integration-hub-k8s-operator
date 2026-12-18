@@ -7,9 +7,9 @@ requires-poetry = ">=2.0.0"
 
 [tool.poetry.dependencies]
 python = ">3.10,<4.0"
-ops = "^3.9.0"
-boto3 = ">=1.44.6,<1.45"
-lightkube = "^1.0.2"
+ops = "^3.10.1"
+boto3 = ">=1.45.2,<1.46"
+lightkube = "^1.0.3"
 spark8t = "^1.6.0"
 object-storage-charmlib = "^1.0.0"
 charmlibs-interfaces-service-mesh = "^1.0.2"
@@ -29,16 +29,16 @@ cosl = "*"
 optional = true
 
 [tool.poetry.group.format.dependencies]
-ruff = ">=0.17.6"
+ruff = ">=0.17.7"
 
 [tool.poetry.group.lint]
 optional = true
 
 [tool.poetry.group.lint.dependencies]
-ruff = ">=0.17.6"
+ruff = ">=0.17.7"
 codespell = ">=2.4.3"
-mypy = "^2.4.1"
-types-boto3 = { extras = ["essentials"], version = ">=1.44.6,<1.45" }
+mypy = "^2.5.0"
+types-boto3 = { extras = ["essentials"], version = ">=1.45.2,<1.46" }
 types-pyyaml = "^6.0.12.20250402"
 types-pygments = "^2.19.0.20250305"
 
@@ -48,7 +48,7 @@ optional = true
 [tool.poetry.group.unit.dependencies]
 pytest = "^9.2.0"
 coverage = { extras = ["toml"], version = ">7.0" }
-ops = { extras = ["testing"], version = "^3.9.0" }
+ops = { extras = ["testing"], version = "^3.10.1" }
 
 [tool.poetry.group.integration]
 optional = true
@@ -57,7 +57,7 @@ optional = true
 pytest = "^9.2.0"
 coverage = { extras = ["toml"], version = ">7.0" }
 tenacity = "^9.2.1"
-jubilant = "^1.14.0"
+jubilant = "^1.15.0"
 python-dotenv = "^1.2.4"
 
 [tool.ruff]
